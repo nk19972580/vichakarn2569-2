@@ -1,0 +1,354 @@
+{
+  "entities": {
+    "Competition": {
+      "title": "Competition",
+      "description": "รายการแข่งขันทักษะวิชาการและศิลปหัตถกรรมนักเรียน",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "ชื่อรายการแข่งขัน"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "หมวดหมู่หรือระดับชั้นของการแข่งขัน"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 400,
+          "description": "คำอธิบายหรือรายละเอียดเพิ่มเติมของการแข่งขัน"
+        },
+        "joinCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "รหัสเข้าร่วมห้องแข่งขันสำหรับกรรมการ"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "completed"],
+          "description": "สถานะการแข่งขัน (active = เปิดรับคะแนน, completed = ปิดรับคะแนนและประกาศผลแล้ว)"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID ของผู้สร้างและผู้ดูแลรายการแข่งขัน"
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "ชื่อที่แสดงของผู้ดูแลรายการ (ไม่เก็บอีเมล)"
+        },
+        "memberIds": {
+          "type": "array",
+          "description": "รายชื่อ UID ของคณะกรรมการที่ได้รับสิทธิ์ในรายการ (จำกัดไม่เกิน 50 ท่าน)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "เวลาที่สร้างรายการแข่งขัน (serverTimestamp)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "เวลาที่แก้ไขล่าสุด (serverTimestamp)"
+        }
+      },
+      "required": [
+        "title",
+        "category",
+        "description",
+        "joinCode",
+        "status",
+        "ownerId",
+        "ownerName",
+        "memberIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomIndex": {
+      "title": "RoomIndex",
+      "description": "ดัชนีรหัสห้อง 6 หลักสำหรับค้นหาและเข้าร่วมรายการแข่งขัน",
+      "type": "object",
+      "properties": {
+        "competitionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "รหัสเอกสารรายการแข่งขัน"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "ชื่อรายการแข่งขันสำหรับแสดงยืนยันก่อนเข้าร่วม"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID ของผู้สร้างรายการ"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "เวลาที่สร้างดัชนี (serverTimestamp)"
+        }
+      },
+      "required": ["competitionId", "title", "ownerId", "createdAt"]
+    },
+    "JudgeMember": {
+      "title": "JudgeMember",
+      "description": "ข้อมูลกรรมการที่เข้าร่วมตัดสินในรายการแข่งขัน (แยก PII ออก)",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID ของกรรมการ"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "ชื่อ-นามสกุลที่แสดงของกรรมการ"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "judge"],
+          "description": "บทบาทในรายการแข่งขัน"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100,
+          "description": "ตำแหน่งกรรมการ เช่น ประธานกรรมการ หรือ กรรมการผู้ทรงคุณวุฒิ"
+        },
+        "joinCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "รหัสห้องที่ใช้ยืนยันสิทธิ์การเข้าร่วม"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "เวลาที่เข้าร่วมเป็นกรรมการ (serverTimestamp)"
+        }
+      },
+      "required": ["uid", "displayName", "role", "title", "joinCode", "joinedAt"]
+    },
+    "Criterion": {
+      "title": "Criterion",
+      "description": "เกณฑ์การตัดสินและคะแนนเต็มของรายการแข่งขัน",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "ชื่อเกณฑ์การตัดสิน"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 400,
+          "description": "คำอธิบายตัวชี้วัดและระดับคุณภาพ"
+        },
+        "maxScore": {
+          "type": "number",
+          "description": "คะแนนเต็มของเกณฑ์ (มากกว่า 0 และไม่เกิน 1000)"
+        },
+        "order": {
+          "type": "number",
+          "description": "ลำดับการแสดงผลของเกณฑ์"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID ของผู้สร้างเกณฑ์"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "description", "maxScore", "order", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Contestant": {
+      "title": "Contestant",
+      "description": "ผู้เข้าแข่งขันหรือทีมนักเรียนในรายการแข่งขัน",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "รหัสประจำตัวผู้เข้าแข่งขันหรือรหัสทีม"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "ชื่อผู้เข้าแข่งขัน ทีม หรือชื่อโครงงาน"
+        },
+        "school": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "ชื่อสถานศึกษาหรือสังกัด"
+        },
+        "gradeLevel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60,
+          "description": "ระดับชั้น เช่น ป.4–ป.6 หรือ ม.1–ม.3"
+        },
+        "order": {
+          "type": "number",
+          "description": "ลำดับการเข้าแข่งขัน"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "name", "school", "gradeLevel", "order", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ScoreSheet": {
+      "title": "ScoreSheet",
+      "description": "ใบกรอกคะแนนของกรรมการหนึ่งท่านต่อผู้เข้าแข่งขันหนึ่งราย",
+      "type": "object",
+      "properties": {
+        "contestantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "judgeUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "judgeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "criteriaScores": {
+          "type": "object",
+          "description": "แผนที่เก็บคะแนนของแต่ละเกณฑ์ { criterionId: number }"
+        },
+        "totalScore": {
+          "type": "number",
+          "description": "คะแนนรวมที่กรรมการท่านนี้ให้"
+        },
+        "comment": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000,
+          "description": "ข้อเสนอแนะเชิงสร้างสรรค์จากกรรมการ"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "submitted"],
+          "description": "สถานะใบคะแนน"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "contestantId",
+        "judgeUid",
+        "judgeName",
+        "criteriaScores",
+        "totalScore",
+        "comment",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "รายชื่อผู้ดูแลระบบส่วนกลาง",
+      "type": "object",
+      "properties": {
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["createdAt"]
+    }
+  },
+  "firestore": {
+    "/competitions/{compId}": {
+      "schema": { "$ref": "#/entities/Competition" },
+      "description": "รายการแข่งขันทั้งหมด (เข้าถึงได้เฉพาะสมาชิกใน memberIds หรือผู้ดูแลระบบ)"
+    },
+    "/roomIndex/{joinCode}": {
+      "schema": { "$ref": "#/entities/RoomIndex" },
+      "description": "ดัชนีค้นหารหัสห้อง 6 หลัก (อนุญาตเฉพาะ get ตามรหัสที่ถูกต้อง ไม่อนุญาต list)"
+    },
+    "/competitions/{compId}/judges/{judgeUid}": {
+      "schema": { "$ref": "#/entities/JudgeMember" },
+      "description": "รายชื่อกรรมการที่ได้รับสิทธิ์ตัดสินในรายการแข่งขัน"
+    },
+    "/competitions/{compId}/criteria/{criterionId}": {
+      "schema": { "$ref": "#/entities/Criterion" },
+      "description": "เกณฑ์การตัดสินและคะแนนเต็มของรายการแข่งขัน"
+    },
+    "/competitions/{compId}/contestants/{contestantId}": {
+      "schema": { "$ref": "#/entities/Contestant" },
+      "description": "รายชื่อผู้เข้าแข่งขัน/ทีมและโรงเรียน"
+    },
+    "/competitions/{compId}/scores/{scoreId}": {
+      "schema": { "$ref": "#/entities/ScoreSheet" },
+      "description": "ใบกรอกคะแนนแยกตามคู่ผู้เข้าแข่งขันและกรรมการ (scoreId = contestantId_judgeUid)"
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "เอกสารสิทธิ์ผู้ดูแลระบบ"
+    }
+  }
+}

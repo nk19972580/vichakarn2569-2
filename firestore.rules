@@ -1,0 +1,356 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // PILLAR 0: Global Safety Net (Default Deny)
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // PHASE 3: Hardened Global Helpers & Primitives
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidJoinCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 12 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function competitionDoc(compId) {
+      return get(/databases/$(database)/documents/competitions/$(compId));
+    }
+
+    function competitionDocAfter(compId) {
+      return getAfter(/databases/$(database)/documents/competitions/$(compId));
+    }
+
+    function competitionExists(compId) {
+      return exists(/databases/$(database)/documents/competitions/$(compId));
+    }
+
+    function isCompetitionActive(compId) {
+      return competitionExists(compId) &&
+        competitionDoc(compId).data.status == 'active';
+    }
+
+    function isCompetitionOwnerOrCreating(compId, actorUid) {
+      return isValidId(actorUid) && (
+        (competitionExists(compId) &&
+          competitionDoc(compId).data.ownerId == actorUid &&
+          competitionDoc(compId).data.status == 'active') ||
+        (!competitionExists(compId) &&
+          existsAfter(/databases/$(database)/documents/competitions/$(compId)) &&
+          competitionDocAfter(compId).data.ownerId == actorUid &&
+          competitionDocAfter(compId).data.status == 'active')
+      );
+    }
+
+    // =========================================================================
+    // PILLAR 2: Validation Blueprints (Synchronized with firebase-blueprint.json)
+    // =========================================================================
+    function isValidCompetition(data) {
+      return data.keys().hasAll([
+          'title', 'category', 'description', 'joinCode', 'status',
+          'ownerId', 'ownerName', 'memberIds', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'category', 'description', 'joinCode', 'status',
+          'ownerId', 'ownerName', 'memberIds', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+        data.description is string && data.description.size() <= 400 &&
+        isValidJoinCode(data.joinCode) &&
+        data.status in ['active', 'completed'] &&
+        isValidId(data.ownerId) &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+        data.memberIds is list && data.memberIds.size() >= 1 && data.memberIds.size() <= 50 &&
+        data.memberIds[0] is string &&
+        data.ownerId in data.memberIds &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRoomIndex(data) {
+      return data.keys().hasAll(['competitionId', 'title', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['competitionId', 'title', 'ownerId', 'createdAt']) &&
+        isValidId(data.competitionId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidJudgeMember(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'title', 'joinCode', 'joinedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'title', 'joinCode', 'joinedAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.role in ['owner', 'judge'] &&
+        data.title is string && data.title.size() <= 100 &&
+        isValidJoinCode(data.joinCode) &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidCriterion(data) {
+      return data.keys().hasAll(['name', 'description', 'maxScore', 'order', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'description', 'maxScore', 'order', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.description is string && data.description.size() <= 400 &&
+        data.maxScore is number && data.maxScore > 0 && data.maxScore <= 1000 &&
+        data.order is number && data.order >= 0 && data.order <= 500 &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidContestant(data) {
+      return data.keys().hasAll(['code', 'name', 'school', 'gradeLevel', 'order', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['code', 'name', 'school', 'gradeLevel', 'order', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 30 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        data.school is string && data.school.size() >= 1 && data.school.size() <= 140 &&
+        data.gradeLevel is string && data.gradeLevel.size() <= 60 &&
+        data.order is number && data.order >= 0 && data.order <= 1000 &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidScoreSheet(data) {
+      return data.keys().hasAll([
+          'contestantId', 'judgeUid', 'judgeName', 'criteriaScores',
+          'totalScore', 'comment', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'contestantId', 'judgeUid', 'judgeName', 'criteriaScores',
+          'totalScore', 'comment', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.contestantId) &&
+        isValidId(data.judgeUid) &&
+        data.judgeName is string && data.judgeName.size() >= 1 && data.judgeName.size() <= 100 &&
+        data.criteriaScores is map && data.criteriaScores.size() <= 50 &&
+        data.totalScore is number && data.totalScore >= 0 && data.totalScore <= 50000 &&
+        data.comment is string && data.comment.size() <= 1000 &&
+        data.status in ['draft', 'submitted'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTION: /admins/{uid} (Locked)
+    // =========================================================================
+    match /admins/{uid} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // COLLECTION: /roomIndex/{joinCode}
+    // Lookup by exact 6-char room code only; list enumeration is strictly blocked.
+    // =========================================================================
+    match /roomIndex/{joinCode} {
+      allow get: if isValidJoinCode(joinCode);
+      allow list: if false;
+
+      allow create: if isValidJoinCode(joinCode) &&
+        isValidRoomIndex(incoming()) &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/competitions/$(incoming().competitionId)) &&
+        competitionDocAfter(incoming().competitionId).data.ownerId == incoming().ownerId &&
+        competitionDocAfter(incoming().competitionId).data.joinCode == joinCode;
+
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // COLLECTION: /competitions/{compId}
+    // =========================================================================
+    match /competitions/{compId} {
+      allow get: if isValidId(compId);
+      allow list: if request.query.limit <= 30;
+
+      allow create: if isValidId(compId) &&
+        isValidCompetition(incoming()) &&
+        incoming().status == 'active' &&
+        incoming().memberIds.size() == 1 &&
+        incoming().memberIds[0] == incoming().ownerId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/roomIndex/$(incoming().joinCode)) &&
+        existsAfter(/databases/$(database)/documents/competitions/$(compId)/judges/$(incoming().ownerId));
+
+      allow update: if isValidId(compId) &&
+        isValidCompetition(incoming()) &&
+        existing().status == 'active' &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().joinCode == existing().joinCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Owner updates metadata or finalizes active competition
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'description', 'status', 'updatedAt']) ||
+          // Action 2: Judge joins an active competition atomically
+          (
+            incoming().memberIds.size() == existing().memberIds.size() + 1 &&
+            incoming().memberIds.hasAll(existing().memberIds) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+          ) ||
+          // Action 3: Owner removes a non-owner judge from an active competition
+          (
+            incoming().memberIds.size() == existing().memberIds.size() - 1 &&
+            existing().memberIds.hasAll(incoming().memberIds) &&
+            (existing().ownerId in incoming().memberIds) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+
+      // -----------------------------------------------------------------------
+      // SUBCOLLECTION: /competitions/{compId}/judges/{judgeUid}
+      // -----------------------------------------------------------------------
+      match /judges/{judgeUid} {
+        allow get: if isValidId(compId) && isValidId(judgeUid) && competitionExists(compId);
+        allow list: if isValidId(compId) && competitionExists(compId) && request.query.limit <= 50;
+
+        allow create: if isValidId(compId) &&
+          isValidId(judgeUid) &&
+          isValidJudgeMember(incoming()) &&
+          judgeUid == incoming().uid &&
+          incoming().joinedAt == request.time && (
+            // Branch A: Owner registers themselves atomically during competition creation
+            (
+              incoming().role == 'owner' &&
+              existsAfter(/databases/$(database)/documents/competitions/$(compId)) &&
+              competitionDocAfter(compId).data.ownerId == judgeUid &&
+              competitionDocAfter(compId).data.joinCode == incoming().joinCode
+            ) ||
+            // Branch B: Judge joins an existing active competition using matching joinCode
+            (
+              incoming().role == 'judge' &&
+              isCompetitionActive(compId) &&
+              competitionDoc(compId).data.joinCode == incoming().joinCode &&
+              (judgeUid in competitionDocAfter(compId).data.memberIds)
+            )
+          );
+
+        allow update: if isValidId(compId) &&
+          isValidId(judgeUid) &&
+          isValidJudgeMember(incoming()) &&
+          isCompetitionActive(compId) &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().joinCode == existing().joinCode &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'title']);
+
+        allow delete: if isValidId(compId) &&
+          isValidId(judgeUid) &&
+          isCompetitionActive(compId) &&
+          existing().role != 'owner';
+      }
+
+      // -----------------------------------------------------------------------
+      // SUBCOLLECTION: /competitions/{compId}/criteria/{criterionId}
+      // -----------------------------------------------------------------------
+      match /criteria/{criterionId} {
+        allow get: if isValidId(compId) && isValidId(criterionId) && competitionExists(compId);
+        allow list: if isValidId(compId) && competitionExists(compId) && request.query.limit <= 50;
+
+        allow create: if isValidId(compId) &&
+          isValidId(criterionId) &&
+          isValidCriterion(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isCompetitionOwnerOrCreating(compId, incoming().createdBy);
+
+        allow update: if isValidId(compId) &&
+          isValidId(criterionId) &&
+          isValidCriterion(incoming()) &&
+          isCompetitionActive(compId) &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'maxScore', 'order', 'updatedAt']);
+
+        allow delete: if isValidId(compId) &&
+          isValidId(criterionId) &&
+          isCompetitionActive(compId);
+      }
+
+      // -----------------------------------------------------------------------
+      // SUBCOLLECTION: /competitions/{compId}/contestants/{contestantId}
+      // -----------------------------------------------------------------------
+      match /contestants/{contestantId} {
+        allow get: if isValidId(compId) && isValidId(contestantId) && competitionExists(compId);
+        allow list: if isValidId(compId) && competitionExists(compId) && request.query.limit <= 200;
+
+        allow create: if isValidId(compId) &&
+          isValidId(contestantId) &&
+          isValidContestant(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isCompetitionOwnerOrCreating(compId, incoming().createdBy);
+
+        allow update: if isValidId(compId) &&
+          isValidId(contestantId) &&
+          isValidContestant(incoming()) &&
+          isCompetitionActive(compId) &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'school', 'gradeLevel', 'order', 'updatedAt']);
+
+        allow delete: if isValidId(compId) &&
+          isValidId(contestantId) &&
+          isCompetitionActive(compId);
+      }
+
+      // -----------------------------------------------------------------------
+      // SUBCOLLECTION: /competitions/{compId}/scores/{scoreId}
+      // -----------------------------------------------------------------------
+      match /scores/{scoreId} {
+        allow get: if isValidId(compId) && isValidId(scoreId) && competitionExists(compId);
+        allow list: if isValidId(compId) && competitionExists(compId) && request.query.limit <= 1000;
+
+        allow create: if isValidId(compId) &&
+          isValidId(scoreId) &&
+          isValidScoreSheet(incoming()) &&
+          scoreId == incoming().contestantId + '_' + incoming().judgeUid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isCompetitionActive(compId) &&
+          (incoming().judgeUid in competitionDoc(compId).data.memberIds) &&
+          exists(/databases/$(database)/documents/competitions/$(compId)/contestants/$(incoming().contestantId));
+
+        allow update: if isValidId(compId) &&
+          isValidId(scoreId) &&
+          isValidScoreSheet(incoming()) &&
+          isCompetitionActive(compId) &&
+          incoming().judgeUid == existing().judgeUid &&
+          incoming().contestantId == existing().contestantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (existing().judgeUid in competitionDoc(compId).data.memberIds) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'judgeName', 'criteriaScores', 'totalScore', 'comment', 'status', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(compId) &&
+          isValidId(scoreId) &&
+          isCompetitionActive(compId);
+      }
+    }
+  }
+}

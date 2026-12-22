@@ -121,6 +121,7 @@ export default function App() {
 
   // Real-time Firestore state
   const [competitions, setCompetitions] = useState<Competition[]>([]);
+  const [pendingCompIds, setPendingCompIds] = useState<string[]>([]);
   const [loadingComps, setLoadingComps] = useState(false);
   const [activeCompId, setActiveCompId] = useState<string>('');
 
@@ -161,6 +162,7 @@ export default function App() {
   useEffect(() => {
     if (!uid) {
       setCompetitions([]);
+      setPendingCompIds([]);
       setActiveCompId('');
       return;
     }
@@ -175,7 +177,11 @@ export default function App() {
     const unsubscribe = onSnapshot(
       compsQuery,
       (snapshot) => {
+        const nextPendingIds: string[] = [];
         const list: Competition[] = snapshot.docs.map((docSnap) => {
+          if (docSnap.metadata.hasPendingWrites) {
+            nextPendingIds.push(docSnap.id);
+          }
           const d = docSnap.data();
           return {
             id: docSnap.id,
@@ -199,6 +205,7 @@ export default function App() {
         });
 
         setCompetitions(list);
+        setPendingCompIds(nextPendingIds);
         setLoadingComps(false);
 
         setActiveCompId((prev) => {
@@ -237,12 +244,15 @@ export default function App() {
 
   // 3. Subscribe to active competition subcollections in real time
   const activeCompStatus = activeCompetition?.status ?? null;
+  const isActiveCompPending = Boolean(activeCompId && pendingCompIds.includes(activeCompId));
   useEffect(() => {
-    if (!authReady || !uid || !activeCompId || !activeCompStatus) {
-      setCriteria([]);
-      setContestants([]);
-      setJudges([]);
-      setScoreSheets([]);
+    if (!authReady || !uid || !activeCompId || !activeCompStatus || isActiveCompPending) {
+      if (!activeCompId || !activeCompStatus) {
+        setCriteria([]);
+        setContestants([]);
+        setJudges([]);
+        setScoreSheets([]);
+      }
       return;
     }
 
@@ -370,7 +380,7 @@ export default function App() {
       unsubJudges();
       unsubScores();
     };
-  }, [authReady, uid, activeCompId, activeCompStatus, canViewAllScores]);
+  }, [authReady, uid, activeCompId, activeCompStatus, isActiveCompPending, canViewAllScores]);
 
   const leaderboard = useMemo(
     () => buildLeaderboard(contestants, criteria, judges, scoreSheets),

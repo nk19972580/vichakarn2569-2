@@ -222,7 +222,7 @@ service cloud.firestore {
       // -----------------------------------------------------------------------
       match /judges/{judgeUid} {
         allow get: if isValidId(compId) && isValidId(judgeUid) && competitionExists(compId);
-        allow list: if isValidId(compId) && competitionExists(compId) && request.query.limit <= 50;
+        allow list: if isValidId(compId) && request.query.limit <= 50;
 
         allow create: if isValidId(compId) &&
           isValidId(judgeUid) &&
@@ -266,7 +266,7 @@ service cloud.firestore {
       // -----------------------------------------------------------------------
       match /criteria/{criterionId} {
         allow get: if isValidId(compId) && isValidId(criterionId) && competitionExists(compId);
-        allow list: if isValidId(compId) && competitionExists(compId) && request.query.limit <= 50;
+        allow list: if isValidId(compId) && request.query.limit <= 50;
 
         allow create: if isValidId(compId) &&
           isValidId(criterionId) &&
@@ -294,7 +294,7 @@ service cloud.firestore {
       // -----------------------------------------------------------------------
       match /contestants/{contestantId} {
         allow get: if isValidId(compId) && isValidId(contestantId) && competitionExists(compId);
-        allow list: if isValidId(compId) && competitionExists(compId) && request.query.limit <= 200;
+        allow list: if isValidId(compId) && request.query.limit <= 200;
 
         allow create: if isValidId(compId) &&
           isValidId(contestantId) &&
@@ -322,7 +322,7 @@ service cloud.firestore {
       // -----------------------------------------------------------------------
       match /scores/{scoreId} {
         allow get: if isValidId(compId) && isValidId(scoreId) && competitionExists(compId);
-        allow list: if isValidId(compId) && competitionExists(compId) && request.query.limit <= 1000;
+        allow list: if isValidId(compId) && request.query.limit <= 1000;
 
         allow create: if isValidId(compId) &&
           isValidId(scoreId) &&

@@ -396,6 +396,40 @@ export async function saveJudgeScoreSheet(params: {
   }
 }
 
+export async function deleteJudgeScoreSheet(
+  compId: string,
+  contestantId: string,
+  judgeUid: string,
+): Promise<void> {
+  const scoreId = `${contestantId}_${judgeUid}`;
+  const path = `competitions/${compId}/scores/${scoreId}`;
+  try {
+    await deleteDoc(doc(db, 'competitions', compId, 'scores', scoreId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteAllScoresByJudge(
+  compId: string,
+  scoreIds: string[],
+): Promise<void> {
+  if (scoreIds.length === 0) return;
+  const path = `competitions/${compId}/scores`;
+  try {
+    const chunkSize = 400;
+    for (let i = 0; i < scoreIds.length; i += chunkSize) {
+      const batch = writeBatch(db);
+      scoreIds.slice(i, i + chunkSize).forEach((scoreId) => {
+        batch.delete(doc(db, 'competitions', compId, 'scores', scoreId));
+      });
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function updateJudgeProfile(
   compId: string,
   judgeUid: string,

@@ -10,6 +10,7 @@ import {
   Plus,
   Save,
   Search,
+  Trash2,
 } from 'lucide-react';
 import {
   Competition,
@@ -21,7 +22,7 @@ import {
   SCHEMA_LIMITS,
   ScoreSheet,
 } from '../types/competition';
-import { saveJudgeScoreSheet } from '../services/competitionService';
+import { deleteJudgeScoreSheet, saveJudgeScoreSheet } from '../services/competitionService';
 
 interface JudgeScoringViewProps {
   competition: Competition;
@@ -55,6 +56,8 @@ export const JudgeScoringView: React.FC<JudgeScoringViewProps> = ({
   );
   const [lastSavedText, setLastSavedText] = useState<string>('');
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [confirmClearScore, setConfirmClearScore] = useState<boolean>(false);
+  const [clearingScore, setClearingScore] = useState<boolean>(false);
 
   const debounceTimerRef = useRef<number | null>(null);
   const lastSerializedRef = useRef<string>('');
@@ -108,6 +111,7 @@ export const JudgeScoringView: React.FC<JudgeScoringViewProps> = ({
     setDraftScores(nextDraft);
     setDraftComment(nextComment);
     setValidationError(null);
+    setConfirmClearScore(false);
     setSaveState(existingSheet ? 'saved' : 'idle');
     setLastSavedText(existingSheet ? 'บันทึกในระบบแล้ว' : 'ยังไม่ได้กรอกคะแนน');
     lastSerializedRef.current = JSON.stringify({
@@ -300,6 +304,38 @@ export const JudgeScoringView: React.FC<JudgeScoringViewProps> = ({
     const currentIdx = contestants.findIndex((c) => c.id === activeContestant.id);
     if (currentIdx >= 0 && currentIdx < contestants.length - 1) {
       setSelectedContestantId(contestants[currentIdx + 1].id);
+    }
+  };
+
+  const handleClearMyScore = async () => {
+    if (!activeContestant || isCompleted) return;
+    if (debounceTimerRef.current) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    setClearingScore(true);
+    setValidationError(null);
+    try {
+      await deleteJudgeScoreSheet(competition.id, activeContestant.id, currentUserUid);
+      const emptyDraft: Record<string, string> = {};
+      criteria.forEach((c) => {
+        emptyDraft[c.id] = '';
+      });
+      setDraftScores(emptyDraft);
+      setDraftComment('');
+      setConfirmClearScore(false);
+      setSaveState('idle');
+      setLastSavedText('ยังไม่ได้กรอกคะแนน');
+      lastSerializedRef.current = JSON.stringify({
+        contestantId: activeContestant.id,
+        scores: emptyDraft,
+        comment: '',
+      });
+      onNotify(`ลบคะแนนของท่านสำหรับทีม ${activeContestant.code} เรียบร้อยแล้ว`);
+    } catch (err) {
+      setValidationError(err instanceof Error ? err.message : 'ไม่สามารถลบคะแนนได้');
+    } finally {
+      setClearingScore(false);
     }
   };
 
@@ -675,10 +711,43 @@ export const JudgeScoringView: React.FC<JudgeScoringViewProps> = ({
                 </div>
 
                 {!isCompleted && (
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {activeSheet && (
+                      confirmClearScore ? (
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-red-50 border border-red-200 rounded-lg">
+                          <button
+                            type="button"
+                            disabled={clearingScore}
+                            onClick={() => void handleClearMyScore()}
+                            className="px-2.5 py-1 text-xs font-medium text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap"
+                          >
+                            {clearingScore ? 'กำลังลบ...' : 'ยืนยันลบคะแนน'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={clearingScore}
+                            onClick={() => setConfirmClearScore(false)}
+                            className="px-2 py-1 text-xs text-slate-600 hover:bg-white rounded-md cursor-pointer"
+                          >
+                            ยกเลิก
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={saveState === 'saving' || clearingScore}
+                          onClick={() => setConfirmClearScore(true)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-medium text-red-700 bg-white border border-red-200 hover:bg-red-50 disabled:opacity-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                          <span>ลบคะแนนทีมนี้</span>
+                        </button>
+                      )
+                    )}
+
                     <button
                       type="button"
-                      disabled={hasFieldErrors || saveState === 'saving'}
+                      disabled={hasFieldErrors || saveState === 'saving' || clearingScore}
                       onClick={() => void performSave(draftScores, draftComment, 'submitted', false)}
                       className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-[#1E3A5F] bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                     >
@@ -688,7 +757,7 @@ export const JudgeScoringView: React.FC<JudgeScoringViewProps> = ({
 
                     <button
                       type="button"
-                      disabled={hasFieldErrors || saveState === 'saving'}
+                      disabled={hasFieldErrors || saveState === 'saving' || clearingScore}
                       onClick={() => void handleSaveAndNext()}
                       className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[#1E3A5F] hover:bg-[#152A45] disabled:opacity-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                     >

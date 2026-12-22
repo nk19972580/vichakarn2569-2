@@ -719,9 +719,12 @@ export default function App() {
                   judges={judges}
                   leaderboard={leaderboard}
                   myScoreSheets={scoreSheets.filter((s) => s.judgeUid === session.uid)}
+                  currentUserUid={session.uid}
+                  isOwner={isOwner}
                   canViewAllScores={canViewAllScores}
                   onExportExcel={handleExportExcel}
                   onGoToScoring={() => setActiveView('scoring')}
+                  onNotify={showToast}
                 />
               )}
 

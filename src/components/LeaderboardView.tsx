@@ -8,6 +8,7 @@ import {
   Maximize2,
   Minimize2,
   Search,
+  Trash2,
   Trophy,
   X,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ import {
   MedalTier,
   ScoreSheet,
 } from '../types/competition';
+import { deleteJudgeScoreSheet } from '../services/competitionService';
 
 interface LeaderboardViewProps {
   competition: Competition;
@@ -31,9 +33,12 @@ interface LeaderboardViewProps {
   judges: JudgeMember[];
   leaderboard: LeaderboardRow[];
   myScoreSheets: ScoreSheet[];
+  currentUserUid: string;
+  isOwner: boolean;
   canViewAllScores: boolean;
   onExportExcel: () => void;
   onGoToScoring: () => void;
+  onNotify: (message: string) => void;
 }
 
 export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
@@ -43,14 +48,39 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   judges,
   leaderboard,
   myScoreSheets,
+  currentUserUid,
+  isOwner,
   canViewAllScores,
   onExportExcel,
   onGoToScoring,
+  onNotify,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [medalFilter, setMedalFilter] = useState<'all' | MedalTier>('all');
   const [displayMode, setDisplayMode] = useState(false);
   const [inspectedContestantId, setInspectedContestantId] = useState<string | null>(null);
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+  const [deletingKey, setDeletingKey] = useState<string | null>(null);
+
+  const isCompleted = competition.status === 'completed';
+
+  const handleDeleteScore = async (
+    contestantId: string,
+    contestantCode: string,
+    judgeUid: string,
+    judgeName: string,
+  ) => {
+    if (isCompleted) return;
+    const key = `${contestantId}_${judgeUid}`;
+    setDeletingKey(key);
+    try {
+      await deleteJudgeScoreSheet(competition.id, contestantId, judgeUid);
+      setConfirmDeleteKey(null);
+      onNotify(`ลบคะแนนของ "${judgeName}" สำหรับทีม ${contestantCode} เรียบร้อยแล้ว`);
+    } finally {
+      setDeletingKey(null);
+    }
+  };
 
   const inspectedRow = useMemo(
     () =>
@@ -173,6 +203,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                     </div>
                   </th>
                   <th className="py-3 px-4 whitespace-nowrap w-32">สถานะ</th>
+                  {!isCompleted && <th className="py-3 px-4 text-right whitespace-nowrap w-28">จัดการ</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
@@ -195,6 +226,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       ? Math.round((myTotal / totalMaxScore) * 10000) / 100
                       : null;
                   const medal = getMedalTier(pct);
+                  const deleteKey = `${contestant.id}_${currentUserUid}`;
 
                   return (
                     <tr key={contestant.id} className="hover:bg-slate-50/70">
@@ -241,12 +273,56 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                           <span className="text-slate-400">ยังไม่ได้ประเมิน</span>
                         )}
                       </td>
+                      {!isCompleted && (
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                          {sheet && (
+                            confirmDeleteKey === deleteKey ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={deletingKey === deleteKey}
+                                  onClick={() =>
+                                    void handleDeleteScore(
+                                      contestant.id,
+                                      contestant.code,
+                                      currentUserUid,
+                                      sheet.judgeName || 'ท่าน',
+                                    )
+                                  }
+                                  className="px-2 py-1 text-xs font-medium text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded cursor-pointer"
+                                >
+                                  ยืนยันลบ
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(null)}
+                                  className="px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 rounded cursor-pointer"
+                                >
+                                  ยกเลิก
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(deleteKey)}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-xs text-red-700 hover:bg-red-50 rounded cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>ลบคะแนน</span>
+                              </button>
+                            )
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
                 {contestants.length === 0 && (
                   <tr>
-                    <td colSpan={criteria.length + 4} className="py-10 text-center text-slate-500">
+                    <td
+                      colSpan={criteria.length + (isCompleted ? 4 : 5)}
+                      className="py-10 text-center text-slate-500"
+                    >
                       ยังไม่มีรายชื่อผู้เข้าแข่งขันในรายการนี้
                     </td>
                   </tr>
@@ -635,7 +711,10 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setInspectedContestantId(null)}
+                onClick={() => {
+                  setInspectedContestantId(null);
+                  setConfirmDeleteKey(null);
+                }}
                 aria-label="ปิดหน้าต่าง"
                 className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
               >
@@ -711,27 +790,75 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                     </table>
                   </div>
 
-                  {/* Judge Feedback Comments */}
+                  {/* Judge Feedback Comments & Individual Score Deletion */}
                   <div className="space-y-3">
                     <h4 className="font-display text-sm font-semibold text-slate-900">
-                      ข้อเสนอแนะจากคณะกรรมการ
+                      คะแนนและข้อเสนอแนะแยกตามกรรมการแต่ละท่าน
                     </h4>
                     <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
-                      {inspectedRow.judgeBreakdowns.map((jb) => (
-                        <div key={jb.judgeUid} className="p-4">
-                          <div className="flex items-center justify-between text-xs text-slate-500">
-                            <span className="font-semibold text-slate-800">
-                              {jb.judgeName} · {jb.judgeTitle}
-                            </span>
-                            <span className="font-mono tabular-nums">
-                              รวม {jb.totalScore} คะแนน
-                            </span>
+                      {inspectedRow.judgeBreakdowns.map((jb) => {
+                        const deleteKey = `${inspectedRow.contestant.id}_${jb.judgeUid}`;
+                        const canDeleteThisJudgeScore =
+                          !isCompleted && (isOwner || jb.judgeUid === currentUserUid);
+                        const isConfirming = confirmDeleteKey === deleteKey;
+                        const isDeleting = deletingKey === deleteKey;
+
+                        return (
+                          <div key={jb.judgeUid} className="p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                              <span className="font-semibold text-slate-800">
+                                {jb.judgeName} · {jb.judgeTitle}
+                              </span>
+                              <div className="flex items-center gap-3">
+                                <span className="font-mono tabular-nums font-medium text-slate-700">
+                                  รวม {jb.totalScore} คะแนน
+                                </span>
+                                {canDeleteThisJudgeScore && (
+                                  isConfirming ? (
+                                    <div className="inline-flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        disabled={isDeleting}
+                                        onClick={() =>
+                                          void handleDeleteScore(
+                                            inspectedRow.contestant.id,
+                                            inspectedRow.contestant.code,
+                                            jb.judgeUid,
+                                            jb.judgeName,
+                                          )
+                                        }
+                                        className="px-2.5 py-1 text-xs font-medium text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap"
+                                      >
+                                        {isDeleting ? 'กำลังลบ...' : 'ยืนยันลบคะแนน'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isDeleting}
+                                        onClick={() => setConfirmDeleteKey(null)}
+                                        className="px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 rounded-md cursor-pointer"
+                                      >
+                                        ยกเลิก
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteKey(deleteKey)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <span>ลบคะแนน</span>
+                                    </button>
+                                  )
+                                )}
+                              </div>
+                            </div>
+                            <p className="mt-1.5 text-sm text-slate-700 leading-relaxed">
+                              {jb.comment.trim() || 'ไม่ได้ระบุข้อเสนอแนะเพิ่มเติม'}
+                            </p>
                           </div>
-                          <p className="mt-1.5 text-sm text-slate-700 leading-relaxed">
-                            {jb.comment.trim() || 'ไม่ได้ระบุข้อเสนอแนะเพิ่มเติม'}
-                          </p>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 </>

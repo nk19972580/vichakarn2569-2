@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Lock, ShieldCheck, Trash2, Unlock } from 'lucide-react';
+import { Check, Copy, Eraser, Lock, ShieldCheck, Trash2, Unlock } from 'lucide-react';
 import {
   Competition,
   Contestant,
@@ -9,6 +9,7 @@ import {
   ScoreSheet,
 } from '../types/competition';
 import {
+  deleteAllScoresByJudge,
   removeJudgeFromCompetition,
   updateCompetitionDetails,
   updateJudgeProfile,
@@ -41,6 +42,8 @@ export const JudgesRoomView: React.FC<JudgesRoomViewProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [confirmFinalize, setConfirmFinalize] = useState(false);
+  const [confirmClearJudgeUid, setConfirmClearJudgeUid] = useState<string | null>(null);
+  const [confirmRemoveJudgeUid, setConfirmRemoveJudgeUid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   // Edit own display name & title
@@ -147,11 +150,30 @@ export const JudgesRoomView: React.FC<JudgesRoomViewProps> = ({
     }
   };
 
+  const handleClearJudgeScores = async (judge: JudgeMember) => {
+    const isSelf = judge.uid === currentUserUid;
+    if ((!isOwner && !isAdmin && !isSelf) || isCompleted) return;
+    const scoreIds = scoreSheets
+      .filter((s) => s.judgeUid === judge.uid)
+      .map((s) => s.id);
+    if (scoreIds.length === 0) return;
+
+    setBusy(true);
+    try {
+      await deleteAllScoresByJudge(competition.id, scoreIds);
+      setConfirmClearJudgeUid(null);
+      onNotify(`ลบคะแนนทั้งหมดของ "${judge.displayName}" (${scoreIds.length} รายการ) เรียบร้อยแล้ว`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleRemoveJudge = async (judge: JudgeMember) => {
     if ((!isOwner && !isAdmin) || judge.role === 'owner' || isCompleted) return;
     setBusy(true);
     try {
       await removeJudgeFromCompetition(competition.id, judge.uid);
+      setConfirmRemoveJudgeUid(null);
       onNotify(`นำ "${judge.displayName}" ออกจากคณะกรรมการเรียบร้อยแล้ว`);
     } finally {
       setBusy(false);
@@ -211,15 +233,19 @@ export const JudgesRoomView: React.FC<JudgesRoomViewProps> = ({
                 <th className="py-3 px-4">ตำแหน่งในรายงาน</th>
                 <th className="py-3 px-4">สิทธิ์</th>
                 <th className="py-3 px-4 text-right">ประเมินแล้ว</th>
-                {(isOwner || isAdmin) && !isCompleted && (
-                  <th className="py-3 px-6 text-right w-24">จัดการ</th>
+                {!isCompleted && (
+                  <th className="py-3 px-6 text-right whitespace-nowrap">จัดการคะแนน / กรรมการ</th>
                 )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {judges.map((judge) => {
                 const scoredCount = progressByJudge.get(judge.uid) ?? 0;
+                const judgeSheetCount = scoreSheets.filter((s) => s.judgeUid === judge.uid).length;
                 const isSelf = judge.uid === currentUserUid;
+                const canClearScores = !isCompleted && judgeSheetCount > 0 && (isOwner || isAdmin || isSelf);
+                const canRemoveJudge = !isCompleted && (isOwner || isAdmin) && judge.role !== 'owner';
+
                 return (
                   <tr key={judge.uid} className="hover:bg-slate-50/70">
                     <td className="py-3.5 px-6 font-medium text-slate-900">
@@ -241,19 +267,82 @@ export const JudgesRoomView: React.FC<JudgesRoomViewProps> = ({
                         </span>
                       )}
                     </td>
-                    {(isOwner || isAdmin) && !isCompleted && (
-                      <td className="py-3.5 px-6 text-right">
-                        {judge.role !== 'owner' && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleRemoveJudge(judge)}
-                            aria-label={`นำ ${judge.displayName} ออก`}
-                            className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
+                    {!isCompleted && (
+                      <td className="py-3.5 px-6 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-2">
+                          {canClearScores && (
+                            confirmClearJudgeUid === judge.uid ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleClearJudgeScores(judge)}
+                                  className="px-2.5 py-1 text-xs font-medium text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-md cursor-pointer"
+                                >
+                                  ยืนยันลบ ({judgeSheetCount} ใบ)
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => setConfirmClearJudgeUid(null)}
+                                  className="px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 rounded-md cursor-pointer"
+                                >
+                                  ยกเลิก
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setConfirmClearJudgeUid(judge.uid);
+                                  setConfirmRemoveJudgeUid(null);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
+                              >
+                                <Eraser className="w-3.5 h-3.5" />
+                                <span>ลบคะแนนทั้งหมด</span>
+                              </button>
+                            )
+                          )}
+
+                          {canRemoveJudge && (
+                            confirmRemoveJudgeUid === judge.uid ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleRemoveJudge(judge)}
+                                  className="px-2.5 py-1 text-xs font-medium text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-md cursor-pointer"
+                                >
+                                  ยืนยันนำออก
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => setConfirmRemoveJudgeUid(null)}
+                                  className="px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 rounded-md cursor-pointer"
+                                >
+                                  ยกเลิก
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setConfirmRemoveJudgeUid(judge.uid);
+                                  setConfirmClearJudgeUid(null);
+                                }}
+                                title={`นำ ${judge.displayName} ออกจากห้อง`}
+                                aria-label={`นำ ${judge.displayName} ออก`}
+                                className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )
+                          )}
+                        </div>
                       </td>
                     )}
                   </tr>
